@@ -143,8 +143,9 @@
   const X = (area, w, do_, by, name, why, extra) => ({ area, w, do: do_, by, name, why, ...extra });
   const A = 'Safety and scene', B = 'Primary survey', C = 'History', D = 'Examination and measurements', F = 'Treatment', G = 'Decision and timing';
 
-  g.EMT_CASE = {
-    id: 'woman-67-unwell-at-home', title: 'Woman, 67, not feeling well', short: 'At home, in the morning',
+  (g.EMT_CASES ||= []).push(g.EMT_CASE = {
+    pic: { by: 'm', wall: '#2f7a80', top: '#8a4f7d', bucket: 1, sweat: 1 },
+    id: 'woman-67-unwell-at-home', dx: { name: 'heart attack', right: 'mi', also: ['diabetes', 'shock'], near: { angina: 'The heart, yes. But this does not pass by itself. The call goes on.' } }, title: 'Woman, 67, not feeling well', short: 'At home, in the morning',
     P: { o: 'her', s: 'She' }, bystander: 'Husband',
     // Labels in the shared list are written for "he".
     say: (x) => x.replace(/\bhis\b/g, 'her').replace(/\bhim\b/g, 'her').replace(/\bhe\b/g, 'she').replace(/\bHe\b/g, 'She'),
@@ -259,5 +260,5 @@
     },
     lists: [['Primary survey', ['exam.avpu', 'exam.airway', 'exam.breathing', 'exam.pulse', 'exam.skin']], ['OPQRST', ['ask.onset', 'ask.provoke', 'ask.quality', 'ask.region', 'ask.radiate', 'ask.severity', 'ask.time']], ['SAMPLE', ['ask.symptoms', 'ask.allergy', 'ask.meds', 'ask.pmh', 'ask.meal', 'ask.events']], ['Also here', ['ask.before', 'ask.bleedhist', 'ask.thinners', 'meas.bp', 'meas.glucose', 'meas.spo2', 'exam.abdomen', 'exam.air']]],
     sample: (id, E) => (talk[id] ? `"${talk[id](E.S.rnd)}"` : find[id] ? find[id].e : { 'exam.pulse': '58 a minute, regular, a little weak', 'meas.bp': '112/68 at first, slowly falling', 'meas.glucose': `${E.S.rnd.glucose} mg/dL`, 'meas.spo2': '96% on room air' }[id]),
-  };
+  });
 })(typeof window !== 'undefined' ? window : globalThis);

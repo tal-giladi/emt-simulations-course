@@ -47,7 +47,9 @@
     for (const x in df) w[x] = Math.log(1 + g.EMT_INTENTS.length / df[x]) * (LOW.has(x) ? 0.35 : 1);
     return (IDX = { rows, w, forms: Object.assign(Object.fromEntries(Object.entries(SYN).filter(([, v]) => df[v])), forms) });
   }
-  function match(text) {
+  const MEMO = new Map();
+  function match(text) { let m = MEMO.get(text); if (!m) MEMO.set(text, (m = find(text))); return m; }
+  function find(text) {
     const { rows, w, forms } = index();
     const raw = words(text).join(' ');
     const src = words(text), kept = src.filter((x) => !STOP.has(x));
@@ -74,14 +76,14 @@
   const byId = (id) => g.EMT_INTENTS.find((i) => i.id === id);
   const OK = 0.56;
   // Word orders the scoring cannot tell apart.
-  const RULES = [[/^(please )?(notify|tell|call|alert|inform|update|phone|radio|let (?:the|them))\b.*\b(hospital|trauma|cath|er)\b/i, 'do.prealert'], [/\b(did|have|has)\b.*\b(take|taken|took)\b.*\bfor (it|this|the pain)\b/i, 'ask.tried']];
+  const RULES = [[/^(please )?(notify|tell|call|alert|inform|update|phone|radio|let (?:the|them))\b.*\b(hospital|trauma|cath|er)\b/i, 'do.prealert'], [/^(so )?(i (think|suspect|believe)|(my |the |final )*(diagnosis|impression)|(it|this)? ?looks like)\b(?!.*\b(should|we|need|let|go)\b)/i, 'do.think'], [/\b(did|have|has)\b.*\b(take|taken|took)\b.*\bfor (it|this|the pain)\b/i, 'ask.tried']];
 
   // Who is being addressed, and the request without that part.
   function address(text) {
     let who = null, s = text.trim();
     const T = [
       ['partner', /\b(?:partner|noa)\b[,:]?\s*(?:to|please|can you|could you|should|will)?\s*/i],
-      ['bystander', /\b(?:(?:his|her|the|a)\s+)?(?:husband|wife|daughter|neighbou?r|girlfriend|girl friend|friend|woman|girl|lady|bystanders?|witness(?:es)?)\b[,:]?\s*(?:if|whether|about)?\s*/i],
+      ['bystander', /\b(?:(?:his|her|the|a)\s+)?(?:husband|wife|daughter|son|care ?giver|carer|neighbou?r|girlfriend|girl friend|friend|woman|girl|lady|bystanders?|witness(?:es)?)\b[,:]?\s*(?:if|whether|about)?\s*/i],
       ['police', /\b(?:the\s+)?(?:policeman|police officer|officer|cop)\b[,:]?\s*(?:if|whether|about)?\s*/i],
     ];
     for (const [n, re] of T) if (re.test(s)) { who = n; s = s.replace(re, ' '); break; }
@@ -121,30 +123,33 @@
 
   function create(kase, seed) {
     const r = rng(seed);
-    const S = { seed, t: 0, p: 0, phase: 'pre', log: [], notes: [], acts: [], pending: null, partner: null, flags: {}, left: 0, dest: null, arrest: null, unknown: [], done: false,
+    const S = { seed, t: 0, p: 0, phase: 'pre', log: [], notes: [], acts: [], pending: null, partner: null, flags: {}, left: 0, dest: null, arrest: null, unknown: [], later: [], done: false,
       rnd: kase.randomise((a, b) => a + Math.floor(r() * (b - a + 1)), (arr) => arr[Math.floor(r() * arr.length)]) };
     const say = (who, text) => S.log.push({ who, text, t: S.t });
     const note = (label, value) => S.notes.push({ label, value, t: S.t });
     const act = (id, extra) => S.acts.push({ id, t: S.t, p: S.p, phase: S.phase, ...extra });
     const did = (id, from = 0) => S.acts.some((a) => a.id === id && a.t >= from);
-    const E = { S, kase, did, say, note, act };
+    const E = { S, kase, did, say, note, act, later: (sec, run) => S.later.push({ at: S.t + sec, run }) };
 
     function tick(sec) {
       if (S.phase === 'pre') return;
       let left = sec;
       while (left > 0 && !S.done) {
         const d = Math.min(left, 5);
-        left -= d; S.t += d; S.p += d * (S.flags.rate ?? 1);
+        left -= d; S.t += d; S.p = Math.max(kase.floor ?? -1e9, S.p + d * (S.flags.rate ?? 1));
+        for (const l of S.later.filter((x) => x.at <= S.t)) { S.later.splice(S.later.indexOf(l), 1); const x = !S.arrest && l.run(E); if (x) say('scene', x); }
         if (S.partner && S.t >= S.partner.at) { const p = S.partner; S.partner = null; perform(p.id, p.who, { byPartner: true, ...p.opt }); }
         for (const ev of kase.events) if (!S.flags['ev' + ev.p] && S.p >= ev.p && !S.arrest) { S.flags['ev' + ev.p] = 1; const x = ev.run(E); if (x) say('scene', x); }
         if (!S.arrest && !S.flags.rosc && S.p >= kase.arrestAt) { S.arrest = S.t; say('scene', kase.arrestText); }
-        if (S.flags.ambAt && S.t >= S.flags.ambAt && S.phase === 'scene') { S.flags.als = !!S.flags.alsAt; act('alsHere'); say('radio', S.flags.als ? 'The ambulance crew is at the door, with ALS right behind them: "What have you got?"' : 'The ambulance crew is at the door: "What have you got?"'); S.phase = 'handover'; return; }
-        if (kase.alsTakes && S.flags.alsAt && S.t >= S.flags.alsAt && S.phase !== 'handover') { S.flags.als = 1; act('alsHere'); say('radio', S.phase === 'transit' ? 'ALS meets you on the road. You pull over and the paramedic climbs in: "What have you got?"' : 'ALS is at the door. The paramedic puts the monitor down: "What have you got?"'); S.phase = 'handover'; return; }
-        if (S.phase === 'transit') { S.left -= d; if (S.left <= 0) return arrive(); }
-        if (S.phase === 'scene' && S.arrest && S.t - S.arrest > 600) { say('scene', 'Ten minutes without a heartbeat. A second crew arrives and takes over.'); S.phase = 'handover'; S.flags.endedOnScene = 1; return; }
+        // Help arrives, but only the learner ends the call.
+        const F = S.flags, road = S.phase === 'transit';
+        if (!F.here && !road && F.ambAt && S.t >= F.ambAt) { F.here = 1; F.als = !!F.alsAt; act('alsHere'); say('radio', F.als ? 'The ambulance crew is at the door, with ALS right behind them.' : 'The ambulance crew is at the door.'); }
+        if (!F.here && kase.alsTakes && F.alsAt && S.t >= F.alsAt && !F.ambAt) { F.here = F.als = 1; act('alsHere'); say('radio', road ? 'ALS meets you on the road. The paramedic climbs in.' : 'ALS is at the door.'); }
+        if (S.phase === 'transit') { S.left -= d; if (S.left <= 0 && !F.arrived) arrive(); }
+        if (!kase.alsTakes && S.phase === 'scene' && S.arrest && S.t - S.arrest > 600) { say('scene', 'Ten minutes without a heartbeat. A second crew arrives and takes over.'); S.phase = 'handover'; S.flags.endedOnScene = 1; return; }
       }
     }
-    function arrive() { S.left = 0; S.phase = 'handover'; act('arrive'); say('scene', `You roll into ${kase.hospitals[S.dest].name}. A doctor steps up to the stretcher: "What have you got?"`); }
+    function arrive() { S.left = 0; S.flags.arrived = 1; act('arrive'); say('scene', `You roll into ${kase.hospitals[S.dest].name}.`); if (!kase.alsTakes) S.phase = 'handover'; }
 
     // solo: an EMT without an ambulance. One was sent and takes over when it arrives.
     function arriveScene(solo) {
@@ -182,8 +187,10 @@
       if (S.phase === 'pre' && it.id === 'do.go') return arriveScene();
       if (it.kind === 'broad') { act(id); return say('partner', kase.broad?.[id] || BROAD[id]); }
       if (it.kind === 'out') { act(id); return say('partner', `${it.label}? That's not in our scope.`); }
+      if (S.flags.here && S.phase === 'scene' && ['do.alseta', 'do.backup', 'do.waitals'].concat(S.flags.solo ? 'do.go' : []).includes(id)) return say('radio', 'The crew is with you. Press Finish when you are ready to hand over.');
       if (id === 'do.go') {
         if (S.flags.solo) return say('partner', `You have no ambulance. It gets here in about ${ambMin()} minutes.`);
+        if (S.flags.arrived) return say('partner', 'We are here. Press Finish when you are ready to hand over.');
         if (S.phase === 'transit') return say('partner', `Already moving. About ${Math.max(1, Math.round(S.left / 60))} minutes to go.`);
         const d = destOf(q.text); if (d) return depart(d);
         S.pending = { type: 'dest' }; return say('partner', 'Which hospital are we going to?');
@@ -200,11 +207,8 @@
       }
       if (S.flags.solo && (id === 'do.backup' || (id === 'do.alseta' && !S.flags.alsAt))) { tick(it.sec); if (S.phase !== 'scene') return; act(id); return say('radio', `The ambulance is already on the way, about ${ambMin()} minutes out.`); }
       if (id === 'do.waitals') return waitAls();
-      if (id === 'do.finish') {
-        if (S.phase === 'transit') return skipToHospital();
-        if (S.phase === 'scene' && (S.flags.alsAt || S.flags.ambAt)) return waitAls();
-        return say('partner', S.phase === 'pre' ? "We haven't even arrived." : `And who takes ${kase.P.o} from here? No ALS is coming, and we are not on the way to a hospital.`);
-      }
+      if (id === 'do.finish') return finish();
+      if (id === 'do.think') return kase.dx ? diagnose(q.text) : perform(id, null);
       if (who === 'partner' && it.kind !== 'ask') {
         if (S.phase === 'transit') return say('partner', "I'm driving. You'll have to do that yourself.");
         if (S.phase === 'pre') return perform(id, null, q.opt);
@@ -222,11 +226,38 @@
       if (!dev && !l) return null;
       return { dev: dev || (+l[1] >= 10 ? 'reservoir mask' : 'nasal cannula'), flow: l ? +l[1] : dev === 'reservoir mask' ? 15 : dev === 'nasal cannula' ? 4 : 8 };
     }
+    // The learner ends the call. What happens until help arrives, or until the hospital, is worked out quietly.
+    function finish() {
+      const F = S.flags; if (S.phase === 'handover' || S.done) return;
+      if (S.phase === 'pre') return say('partner', "We haven't even arrived.");
+      S.pending = S.partner = null; F.finished = 1; let ahead = 0;
+      if (S.phase === 'transit') ahead = Math.max(0, S.left);
+      else if (!F.here) {
+        const help = Math.min(F.ambAt ?? Infinity, F.alsAt ?? Infinity);
+        if (help < Infinity) { ahead = Math.max(0, help - S.t); F.here = 1; F.als = !!F.alsAt; act('alsHere', { t: S.t + ahead }); } else { ahead = 1800; F.nobody = 1; }
+      }
+      S.p = Math.max(kase.floor ?? -1e9, S.p + ahead * (F.rate ?? 1));
+      if (!S.arrest && !F.rosc && S.p >= kase.arrestAt) { S.arrest = S.t; F.after = 1; }
+      S.phase = 'handover'; say('scene', 'You finish the call.');
+    }
+    // The learner names the diagnosis. Right is a stage reached; wrong costs nothing, and the call goes on.
+    function diagnose(text) {
+      if (S.phase === 'pre') return say('partner', "We haven't even seen the patient.");
+      if (!text?.trim()) { S.pending = { type: 'dx' }; return say('sys', 'What do you think it is?'); }
+      if (S.flags.dx) return say('sys', 'You already have the right diagnosis.');
+      const j = g.EMT_DX.judge(text, kase.dx);
+      if (j.is === 'many') return say('sys', 'Decide on one diagnosis.');
+      if (j.is === 'unclear') return say('sys', 'I do not know that diagnosis. Name one condition, in other words. The call goes on.');
+      act('do.think', { text: text.trim(), right: j.is === 'right', near: j.is === 'near' });
+      if (j.is === 'right') { S.flags.dx = { t: S.t, tries: S.acts.filter((a) => a.id === 'do.think').length }; return say('right', `Correct: ${kase.dx.name}. Now finish the treatment.`); }
+      say('wrong', j.is === 'near' ? j.text : 'That is not it. The call goes on.');
+    }
+    function guess(text) { if (S.phase === 'handover' || S.done || !text.trim()) return; S.pending = null; say('you', 'My diagnosis: ' + text.trim()); diagnose(text); }
     function waitAls() {
       if (S.phase !== 'scene') return say('partner', "We're already on the way.");
       if (!S.flags.alsAt && !S.flags.ambAt) return say('partner', 'Nobody has called ALS.');
       act('do.waitals'); say('partner', S.flags.solo ? 'You stay with the patient and wait.' : 'OK. We wait.');
-      if (kase.alsTakes) { const a = S.arrest; while (S.phase === 'scene' && S.arrest === a) tick(5); return; } // straight to the handover, unless the heart stops
+      if (kase.alsTakes) { const a = S.arrest, n = S.t; while (S.phase === 'scene' && !S.flags.here && S.arrest === a && S.t - n < 3600) tick(5); return; }
       const d = S.flags.alsAt - S.t; if (d > 0) tick(d); if (S.phase !== 'scene') return;
       say('radio', 'ALS arrives. The paramedic takes one look at him: "Why is he still here? Load him, trauma centre, now."'); S.flags.alsTook = 1; depart('trauma');
     }
@@ -240,6 +271,7 @@
         if (P.type === 'dest') { const d = destOf(text); if (d) return depart(d); }
         if (P.type === 'move') { const m = kase.move.options.find((o) => o.re.test(text)); if (m) { S.pending = null; S.flags.moved = m.id; act(m.id); tick(m.sec); if (S.phase !== 'scene') return; say(m.who, m.run(E)); return depart(P.dest); } }
         if (P.type === 'refuse') { S.pending = null; if (/^\s*(yes|sure|ok|leave|i am|yep)/i.test(text)) { act('leftHome'); S.phase = 'handover'; return say('scene', kase.leftText); } }
+        if (P.type === 'dx') { S.pending = null; return diagnose(text); }
         if (P.type === 'o2') { const f = o2(text); if (f) { S.pending = null; return request({ id: 'treat.oxygen', who: P.who, text, flow: 1, opt: f }); } }
         if (P.type === 'dose') { const m = /(\d+(?:\.\d+)?)/.exec(text); if (m && toks(text).length < 5) { S.pending = null; return request({ id: P.id, who: P.who, text, opt: { dose: m[1] } }); } }
         if (P.type === 'choice') { const m = match(text)[0]; if (m && m.score >= 0.4 && P.ids.includes(m.id)) { S.pending = null; return request({ id: m.id, who: P.who, text: P.text }); } S.pending = null; }
@@ -253,7 +285,7 @@
     }
     function choose(id) { const P = S.pending; if (P?.type !== 'choice') return; S.pending = null; request({ id, who: P.who, text: P.text }); }
     function pick(id, who) { if (S.phase === 'handover' || S.done) return; S.pending = null; say('you', (who === 'partner' ? 'Partner: ' : who === 'bystander' ? 'Ask family: ' : '') + kase.say(byId(id).label)); request({ id, who, text: '' }); }
-    function skipToHospital() { if (S.phase === 'transit') { act('skip'); const a = S.arrest; while (S.phase === 'transit' && S.arrest === a) tick(5); } }
+    function skipToHospital() { if (S.phase === 'transit') { act('skip'); const a = S.arrest; while (S.phase === 'transit' && !S.flags.arrived && S.arrest === a) tick(5); } }
     function hint() { act('hint'); say('partner', kase.hint(E)); }
     const BROAD = {
       'broad.vitals': 'Which ones? Tell me what you want measured.', 'broad.abc': 'Go on, one at a time. What are you checking first?',
@@ -261,7 +293,7 @@
       'broad.reassess': 'Sure. What do you want to check again?', 'broad.treat': 'With what?',
     };
     say('radio', kase.dispatch);
-    return Object.assign(E, { input, choose, pick, arriveScene, skipToHospital, hint, tick });
+    return Object.assign(E, { input, choose, pick, arriveScene, skipToHospital, finish, guess, hint, tick });
   }
 
   // ---------- result ----------
@@ -278,10 +310,15 @@
     const ho = kase.handover.items.map((i) => ({ label: i.label, ok: i.re.test(handover || '') }));
     areas.Handover = { got: ho.filter((h) => h.ok).length, all: ho.length };
     const harm = kase.harmful.map((h) => ({ ...h, hit: S.acts.find((a) => a.id === h.do && (!h.ok || h.ok(a, E))) })).filter((h) => h.hit);
-    const critical = kase.critical.filter((c) => c.test(E));
+    const critical = kase.critical.filter((c) => c.test(E) && !(S.flags.nobody && /^Too long/.test(c.name)) && !(S.flags.after && /^No CPR/.test(c.name)));
+    if (S.flags.nobody) critical.push({ name: 'Nobody takes over the patient', why: 'You finished without calling ALS and without going to a hospital.' });
     let score = 0; const table = Object.entries(kase.weights).map(([n, w]) => { const a = areas[n], v = a ? (w * a.got) / a.all : w; score += v; return { name: n, got: Math.round(v), max: w }; });
     score = Math.max(0, Math.round(score - harm.reduce((n, h) => n + (h.cost || 4), 0)));
     return { rows, table, score, harm, critical, ho, passed: score >= 75 && !critical.length };
   }
-  g.EMT = { create, evaluate, parse, match, mmss, byId };
+  function outcome(E) {
+    const O = E.kase.outcome(E);
+    return E.S.flags.nobody && O.alive ? { alive: true, title: 'Nobody came', text: 'You finished, but no ALS and no hospital was on its way. The family had to call again, and lost an hour.' } : O;
+  }
+  g.EMT = { create, evaluate, outcome, parse, match, mmss, byId, lev };
 })(typeof window !== 'undefined' ? window : globalThis);
