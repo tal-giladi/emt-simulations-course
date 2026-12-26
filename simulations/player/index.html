@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EMT call simulator</title>
+<meta name="claude:search" content="A training simulation of one ambulance call for EMT students. You type what you ask, check, measure and give, and the patient answers and changes with time. It ends with a handover, a score and a full explanation. Illustrated scene, conversation and report sheet. Also: patient simulator, EMS scenario.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="player.css"></head><body>
+<div id="app">
+  <header><h1 id="title"></h1><span id="clock" aria-label="Time since you arrived"></span><button id="sheetBtn" class="ghost">Report <b id="count">0</b></button></header>
+  <div id="play">
+    <main>
+      <div id="pic"></div>
+      <div id="log" role="log" aria-live="polite" tabindex="0"></div>
+      <div id="side"></div>
+      <form id="form"><input id="cmd" autocomplete="off" autocapitalize="off" placeholder="What do you ask, check or do?" aria-label="What do you ask, check or do?"><button>Do it</button></form>
+      <div id="tools"><button id="next"></button><button id="alone">Go in alone, no ambulance</button><button id="listBtn" class="ghost">Choose from the list</button><button id="hint" class="ghost">Ask my partner</button></div>
+    </main>
+    <aside id="sheet"><div class="top"><h2>Report sheet</h2><button id="sheetX" class="ghost">Close</button></div><p id="empty">Empty. It fills with what you find.</p><dl id="notes"></dl><details><summary>What's in the bag</summary><ul id="bag"></ul></details></aside>
+  </div>
+  <div id="list" hidden role="dialog" aria-label="List of everything you can do"><div class="top"><h2>Choose from the list</h2><button id="listX" class="ghost">Close</button></div>
+    <div id="who" role="radiogroup" aria-label="Who"></div><input id="q" placeholder="Filter the list" aria-label="Filter the list"><div id="items"></div></div>
+  <section id="hand" hidden><h2>Your handover</h2><p>Tell them what they need to know. Write it as you would say it.</p><textarea id="ho" rows="8" aria-label="Your handover"></textarea><button id="finish">Finish and see the explanation</button><details><summary>My report sheet</summary><dl id="notes2"></dl></details></section>
+  <article id="debrief" hidden></article>
+</div>
+<script src="intents.js"></script><script src="engine.js"></script><script src="scenes.js"></script><script src="cases/woman-67-unwell-at-home.js"></script><script src="player.js"></script>
+</body></html>
